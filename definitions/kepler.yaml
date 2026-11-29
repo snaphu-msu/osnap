@@ -47,7 +47,7 @@ element_groups: ['Fe']
 # Does not need to include any already specified above (e.g. neutrons, protons, 
 # deuterium, tritium, and anything in element_groups)
 isotopes: ['He3', 'He4', 'C12', 'N14', 'O16', 'Ne20', 'Mg24', 'Si28', 'S32', 
-           'Ar36', 'Ca40', 'Ti44', 'Cr48', 'Fe52', 'Fe54', 'Fe56']
+           'Ar36', 'Ca40', 'Ti44', 'Cr48', 'Fe52', 'Fe54', 'Ni56', 'Fe56']
 
 
 ###############################################################################
