@@ -8,7 +8,7 @@
 
 import h5py
 import numpy as np
-from osnap import units, info
+from osnap import units, info, nucleo
 import os
 import pandas as pd
 import yaml
@@ -268,6 +268,7 @@ class ODB():
                          attributes = {"type": progenitor_type, "file": progenitor_path})
         
         # If the progenitor data had any composition data, save it under the "initial_composition" group
+        # TODO: Verify that the composition data sums to 1
         if len(elements) > 0:
             self.write_group("initial_composition", list(elements.values()),
                              attributes = {"type": progenitor_type, "file": progenitor_path})
@@ -471,6 +472,12 @@ class ODB():
             if np.all(np.isnan(data[col].value)):
                 print(f"Warning: Column '{col}' contains all NaN values and will be ignored.")
                 del data[col]
+                
+        # Clean the data by removing any columns with all NaN values
+        for col in list(elements):
+            if np.all(np.isnan(elements[col].value)):
+                print(f"Warning: Column '{col}' contains all NaN values and will be ignored.")
+                del elements[col]
             
         # Ensure all necessary data is present and in the correct format for ODB
         data = calculate_missing_quantities(data)
