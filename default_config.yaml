@@ -1,4 +1,22 @@
 ROOT_PATH: "/mnt/home/jdelker"    # The root path prefixed to all other paths in this file
 EOS_PATH: "/mnt/home/jdelker/test_osnap_project/SFHo.h5"    # Path to the Equation of State HDF5 database file
+MODEL_NAME: "m12.0"    # The name that will be used when saving various files, such as the ODB file and SkyNet output files
 STIR_RESULTS_PATH: "/mnt/research/SNAPhU/STIR/run_sukhbold/run_14may19_a1.25/run_12.0/stir2_14may19_s12.0_alpha1.25.dat"
 STIR_CHECKPOINT_FOLDER: "/mnt/research/SNAPhU/STIR/run_sukhbold/run_14may19_a1.25/run_12.0/output/"
+MAX_THREADS: -1    # The maximum number of threads to use for parallelization. If -1 or 0, all available threads will be used.
+LOG_LEVEL: 0    # The level of logging to use. 0 = no logging, 1 = basic logging, 2 = detailed logging
+
+# Nucleosynthesis settings
+NUCLEO_END_TIME: 140    # The time (in seconds) at which the nucleosynthesis calculations should end
+SAVED_TIMESTEPS: 100    # The number of nucleosynthesis timesteps to save in the ODB file. If 1 or less, only the final timestep will be saved.
+NSE_TEMP: 6    # Temperature (in Giga-Kelvin) above which NSE is assumed to hold
+NUCLIDE_LIB: "/mnt/research/SNAPhU/skynet_install/examples/code_tests/winvne_v2.0.dat"    # Path to the nuclide library file
+STRONG_REACTION_LIB: "/mnt/research/SNAPhU/skynet_install/data/reaclib"  # Path to the strong reaction library file
+WEAK_REACTION_LIB: "/mnt/research/SNAPhU/skynet_install/data/reaclib"   # Path to the weak reaction library file
+SYM_NEUTRON_FISSION_LIB: "/mnt/research/SNAPhU/skynet_install/data/netsu_panov_symmetric_0neut"  # Path to the symmetric neutron-induced fission library file
+SPONTANEOUS_FISSION_LIB: "/mnt/research/SNAPhU/skynet_install/data/netsu_sfis_Roberts2010rates"  # Path to the spontaneous fission library file
+NEUTRINO_REACTION_LIB: "/mnt/home/jdelker/test_osnap_project/neutrino_reactions.dat"  # Path to the neutrino reaction library file
+HELMHOLTZ_EOS: "/mnt/research/SNAPhU/skynet_install/data/helm_table.dat"  # Path to the Helmholtz EOS table file
+SKYNET_OUTPUT_FOLDER: "/mnt/home/jdelker/test_osnap_project/skynet_output"  # Path to the folder where SkyNet output files will be saved
+KEEP_SKYNET_OUTPUT: false  # Whether to keep the SkyNet output files after the simulation is complete. If False, the final results will still be saved in the ODB file.
+ISOTOPES_FILE: "/mnt/home/jdelker/test_osnap_project/ccsn_weak_r_cs_ba"  # Path to the text file containing the list of isotopes to include in the network, with one isotope per line

@@ -504,6 +504,29 @@ class ODB():
         # Writes the calculated PNS mass and radius to the ODB file as attributes
         self.write_metadata("profiles", "pns_mass", pns_mass, enclosed_mass.unitstr)
         self.write_metadata("profiles", "pns_radius", pns_radius, radius.unitstr)
+        
+        
+    def nucleo_post_process(self, type = "skynet"):
+        """
+        Performs nucleosynthesis post-processing on the loaded tracer data using the specified method.
+        
+        Args:
+            type (str): The type of nucleosynthesis to perform. Currently only 'skynet' is supported.
+        """
+        
+        # Ensure tracers exist in the ODB file
+        groups = self.list_groups()
+        if "tracers" not in groups:
+            raise ValueError("Cannot perform nucleosynthesis: No 'tracers' group found in the ODB file. \
+                             Please generate or load tracers first.")
+        
+        # Runs nucleosynthesis using the specified method
+        if type.lower() == "skynet":
+            nucleo.run_skynet(self)
+            
+        # If an unsupported type is specified, raise an error
+        else:
+            raise ValueError(f"Type '{type}' is not supported. Currently supported types are: 'skynet'.")
     
 
 def load_csv(file_path, definition):

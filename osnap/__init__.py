@@ -1,6 +1,6 @@
 from importlib import import_module
 
-__all__ = ['config', 'info', 'odb', 'traj', 'units', 'viz']
+__all__ = ['config', 'info', 'nucleo', 'odb', 'traj', 'units', 'viz']
 
 
 def __getattr__(name):
