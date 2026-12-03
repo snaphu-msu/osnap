@@ -10,6 +10,7 @@ import os
 
 from osnap.config import CONFIG
 import astropy.units as u
+from osnap import units
 
 odb_to_skynet_naming = {
     "neutrons": "n",
@@ -190,16 +191,16 @@ def run_skynet(data):
     output_filepath = CONFIG["SKYNET_OUTPUT_FOLDER"] + "/" + CONFIG["MODEL_NAME"]
 
     # Grab the tracer data from the ODB file
-    tracer_mass = data.read("tracers", "enclosed_mass").to_value(u.Msun)
-    tracer_time = data.read("tracers", "time").to_value(u.s)
+    tracer_mass = data.read("tracers", "enclosed_mass")
+    tracer_time = data.read("tracers", "time")
     tracer_temp = data.read("tracers", "temperature").to_value(u.GK)
     tracer_dens = data.read("tracers", "density").to_value(u.g / u.cm**3)
     tracer_radius = data.read("tracers", "radius").to_value(u.cm)
     
     # Raise an error if trying to stop nucleosynthesis before the end of the original simulation
-    if CONFIG["NUCLEO_END_TIME"] < tracer_time[-1]:
+    if CONFIG["NUCLEO_END_TIME"] < tracer_time.value[-1]:
         raise ValueError(f"NUCLEO_END_TIME ({CONFIG['NUCLEO_END_TIME']}) must be greater than \
-            or equal to the maximum tracer time ({tracer_time[-1]}).")
+            or equal to the maximum tracer time ({tracer_time.value[-1]}).")
     
     # Determine how many workers can be used for parallelization
     tracer_count = len(tracer_mass)
@@ -221,15 +222,14 @@ def run_skynet(data):
     init_composition = get_initial_composition(data, tracer_radius[0, :], isotopes, A)
     
     # Create a grid of times at which to save the abundances
-    total_saved_steps = CONFIG["SAVED_TIMESTEPS"]
-    if total_saved_steps <= 1:
-        time_grid = np.array([CONFIG["NUCLEO_END_TIME"]])
+    if CONFIG["SAVED_TIMESTEPS"] <= 1:
+        time_grid = np.array([float(CONFIG["NUCLEO_END_TIME"])])
     else:
-        log_spaced_times = np.logspace(np.log10(1e-16), np.log10(CONFIG["NUCLEO_END_TIME"]), num = total_saved_steps - 1)
+        log_spaced_times = np.logspace(np.log10(1e-16), np.log10(CONFIG["NUCLEO_END_TIME"]), num = CONFIG["SAVED_TIMESTEPS"] - 1)
         time_grid = np.concatenate(([1e-20], log_spaced_times))
 
     # Create the data cube that will store the abundances for each isotope, at each time step, in each tracer
-    data_cube = np.zeros((len(isotopes), total_saved_steps, tracer_count))
+    data_cube = np.zeros((len(isotopes), CONFIG["SAVED_TIMESTEPS"], tracer_count))
             
     # For tracking progress of every worker
     bar_format = 'Processing Tracers: |{bar}| {percentage:3.1f}%'
@@ -238,7 +238,7 @@ def run_skynet(data):
 
     # Initialize worker processes to parallelize nucleosynthesis calculations
     with ProcessPoolExecutor(max_workers = max_workers, initializer = init_worker, 
-                             initargs = (tracer_time, init_composition, network_args, late_network_args)) as executor:
+                             initargs = (tracer_time.value, init_composition, network_args, late_network_args)) as executor:
             
         # Submit a separate process for each tracer
         futures = []
@@ -286,10 +286,10 @@ def run_skynet(data):
 
     # Rearrange the data cube into a dictionary of isotopes and return
     output = {}
+    output["time"] = units.Variable("time", time_grid, "s", "Average")
     output["enclosed_mass"] = tracer_mass
-    output["time"] = time_grid
     for i, iso in enumerate(isotopes):
-        output[iso] = data_cube[i, :, :]
+        output[iso] = units.Variable(iso, data_cube[i, :, :], "mass fraction", "Average")
     return output
 
 def init_worker(tracer_time, comp, network_args, late_network_args):

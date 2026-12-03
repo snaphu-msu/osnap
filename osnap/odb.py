@@ -102,7 +102,7 @@ class ODB():
             
             key = f"{group}/{dataset}"
             if key in f:
-                data = units.Variable(key, f[key][:], f[key].attrs.get("units", ""), 
+                data = units.Variable(dataset, f[key][:], f[key].attrs.get("units", ""), 
                                       f[key].attrs.get("location", "average"))
                 return data
             else:
@@ -519,15 +519,31 @@ class ODB():
         if "tracers" not in groups:
             raise ValueError("Cannot perform nucleosynthesis: No 'tracers' group found in the ODB file. \
                              Please generate or load tracers first.")
-        
+            
         # Runs nucleosynthesis using the specified method
+        results = {}
         if type.lower() == "skynet":
-            nucleo.run_skynet(self)
+            results = nucleo.run_skynet(self)
             
         # If an unsupported type is specified, raise an error
         else:
             raise ValueError(f"Type '{type}' is not supported. Currently supported types are: 'skynet'.")
-    
+        
+        self.write_group("composition", list(results.values()))
+        
+        # Calculate the total mass and ejected mass and save it as metadata for each isotope
+        mass = self.read("composition", "enclosed_mass")
+        pns_mass = self.read_metadata("profiles", "pns_mass")
+        ejected_mass = mass[np.where(mass > pns_mass)]
+        for key in results:
+            if key not in ["enclosed_mass", "time"]:
+                self.write_metadata(f"composition/{key}", f"total_mass", np.sum(results[key].value[-1, :] * mass))
+                ejecta = results[key].value[-1, np.where(mass > pns_mass)]
+                self.write_metadata(f"composition/{key}", f"total_ejecta", np.sum(ejecta * ejected_mass))
+                self.write_metadata(f"composition/{key}", f"mass_units", np.sum(ejecta * ejected_mass))
+                
+        # TODO: Possibly save the data in a 3D grid of time, mass, and isotope for easier access in the future.
+
 
 def load_csv(file_path, definition):
     """
