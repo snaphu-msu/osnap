@@ -180,13 +180,14 @@ class ODB():
                 raise KeyError(f"'{group_path}' not found in the ODB file at '{self.file_path}'.")
     
     
-    def write(self, group, variable): 
+    def write(self, group, variable, is_scale = False, dimensions = None): 
         """
         Writes data to a field in the HDF5 file.
 
         Args:
             key (str): The key for the data field you want to write to.
             variable (units.Variable): The data to be written to the specified field.
+            dimensions (tuple, optional): The dimensions of the data.
         """
         
         with h5py.File(self.file_path, 'a') as f:
@@ -205,6 +206,18 @@ class ODB():
             f.create_dataset(key, data = variable.value)
             f[key].attrs["units"] = f"{variable.unit}"
             f[key].attrs["location"] = variable.loc
+            
+            # If this will be used as a dimension scale, let the HDF5 file know that
+            if is_scale:
+                f[key].make_scale(variable.name)
+            
+            # If this dataset was given dimension, set those up
+            if dimensions is not None:
+                for i in range(len(dimensions)):
+                    scale = f[f"{group}/{dimensions[i].name}"]
+                    f[key].dims[i].label = dimensions[i].name
+                    f[key].dims[i].attach_scale(scale)
+            
             self.update_info(f)
             
             
@@ -558,26 +571,38 @@ class ODB():
         else:
             raise ValueError(f"Type '{nucleo_type}' is not supported. Currently supported types are: 'skynet'.")
         
-        self.write("composition", time_variable)
-        self.write("composition", tracer_mass)
+        self.write("composition", time_variable, is_scale = True)
+        self.write("composition", tracer_mass, is_scale = True)
         pns_mass = self.read_metadata("profiles", "pns_mass")
         ejected_mass = tracer_mass[np.where(tracer_mass > pns_mass)]
         
-        # Create a sort order first by atomic number Z, then by mass number A. Then use that sort order to sort each array in results (one by one)
+        # Sort the results by atomic number and mass number
         sort_order = np.lexsort((A, Z))
         A = A[sort_order]
         Z = Z[sort_order]
         results = [results[i] for i in sort_order]
         for i, result in enumerate(results):
-            self.write("composition", result)
+            
+            # If there's only one time step saved, make the results 1D
+            if len(time_variable.value) == 1:
+                flattened_result = units.Variable(result.name, result.value.flatten(), result.unit, result.loc)
+                self.write("composition", flattened_result, dimensions = [tracer_mass])
+                
+            # Otherwise, save all timesteps
+            else:
+                self.write("composition", result, dimensions = [time_variable, tracer_mass])
+                
+            # Save each isotope's A, Z, total mass, and total ejected mass as attributes
             self.write_metadata(f"composition/{result.name}", "A", A[i], "")
             self.write_metadata(f"composition/{result.name}", "Z", Z[i], "")
             self.write_metadata(f"composition/{result.name}", f"total_mass", np.sum(result.value[-1, :] * tracer_mass).value, tracer_mass.unitstr)
             ejecta = result.value[-1, np.where(tracer_mass > pns_mass)]
             self.write_metadata(f"composition/{result.name}", f"total_ejecta", np.sum(ejecta * ejected_mass).value, ejected_mass.unitstr)
         
+        # Save information about how this data was produced/processed
         self.write_metadata("composition", "method", nucleo_type)        
         self.write_metadata("composition", "end_time", time_variable.value[-1], time_variable.unitstr)
+
 
 def load_csv(file_path, definition):
     """
