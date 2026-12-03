@@ -1,7 +1,7 @@
 from SkyNet import NetworkOptions, HelmholtzEOS, NuclideLibrary, \
     REACLIBReactionLibrary, ReactionType, LeptonMode, SkyNetScreening, ReactionNetwork, \
-    NetworkConvergenceCriterion, PiecewiseLinearFunction, PowerLawContinuation, \
-    NeutrinoReactionLibrary, NeutrinoHistoryBlackBody, NeutrinoSpecies, Homologous
+    NetworkConvergenceCriterion, PiecewiseLinearFunction, Homologous, \
+    NeutrinoReactionLibrary, NeutrinoHistoryBlackBody, NeutrinoSpecies
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from tqdm.auto import tqdm
 import numpy as np
@@ -18,7 +18,10 @@ odb_to_skynet_naming = {
     "deuterium": "d",
     "tritium": "t"
 }
-skynet_to_odb_naming = {v: k for k, v in odb_to_skynet_naming.items()}
+
+skynet_to_odb_naming = {
+    v: k for k, v in odb_to_skynet_naming.items()
+}
 
 def load_reaction_libraries(nuclib, opts):
     """Load the reaction libraries specified in the configuration file.
@@ -146,10 +149,10 @@ def create_network(nuclib, reactionLibraries, helm, screen, opts):
     return ReactionNetwork(nuclib, reactionLibraries, helm, screen, opts)
 
 
-def get_initial_composition(data, tracer_radii, network_isotopes, A):
+def get_initial_composition(data, tracer_mass, network_isotopes, A):
     
     initial_composition = data.read_group("initial_composition")
-    initial_radii = data.read("progenitor", "radius").value[:]
+    initial_masses = data.read("progenitor", "enclosed_mass").value[:]
     
     initial_network = initial_composition.keys()
     isotope_ids = np.zeros(len(initial_network), dtype=int)
@@ -167,18 +170,17 @@ def get_initial_composition(data, tracer_radii, network_isotopes, A):
         else:
             print(f"WARNING: Progenitor isotope {iso} is not in the SkyNet network and will be ignored.")
             isotope_ids[i] = -1
-
-    # Interpolate the initial composition for each radius
-    initY = np.zeros((len(tracer_radii), len(network_isotopes)))
     
-    # Interpolate values for each isotope and at each radius
-    for r, radius in enumerate(tracer_radii):
+    # Interpolate values for each isotope and for each mass element
+    initY = np.zeros((len(tracer_mass), len(network_isotopes)))
+    for m, tracer in enumerate(tracer_mass):
         for i, iso in enumerate(initial_network):
             if isotope_ids[i] > -1:
-                initY[r, isotope_ids[i]] = max(np.interp(radius, initial_radii, initial_composition[iso].value[:]), 0.0)
+                initY[m, isotope_ids[i]] = max(np.interp(tracer, initial_masses, initial_composition[iso].value[:]), 0.0)
         
-        # Normalize the composition by the total mass fractions in the zone
-        initY[r, :] /= (np.sum(initY[r, :]) * A)
+        # Normalize the composition by the total mass fractions for this mass element
+        # TODO: Make sure this is right if there are any issues
+        initY[m, :] /= (np.sum(initY[m, :]) * A)
 
     return initY
 
@@ -197,7 +199,7 @@ def run_skynet(data):
     tracer_time = data.read("tracers", "time")
     tracer_temp = data.read("tracers", "temperature").to_value(u.GK)
     tracer_dens = data.read("tracers", "density").to_value(u.g / u.cm**3)
-    tracer_radius = data.read("tracers", "radius").to_value(u.cm)
+    #tracer_radius = data.read("tracers", "radius").to_value(u.cm)
     
     # Raise an error if trying to stop nucleosynthesis before the end of the original simulation
     if CONFIG["NUCLEO_END_TIME"] < tracer_time.value[-1]:
@@ -219,9 +221,7 @@ def run_skynet(data):
     isotopes, A, Z, late_network_args = setup_network(isotopes, late_times = True)
     
     # Get the initial composition for each tracer
-    # TODO: Switch to using the enclosed_mass instead of radius
-    # TODO: Verify the correct radius is being used. Currently using first radius, but previous version used final radius for some reason
-    init_composition = get_initial_composition(data, tracer_radius[0, :], isotopes, A)
+    init_composition = get_initial_composition(data, tracer_mass.value[:], isotopes, A)
     
     # Create a grid of times at which to save the abundances
     if CONFIG["SAVED_TIMESTEPS"] <= 1:
