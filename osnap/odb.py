@@ -147,11 +147,33 @@ class ODB():
             
             if group_path in f:
                 if attribute_name in f[group_path].attrs:
+                    
+                    # Get the attribute text
                     value = f[group_path].attrs[attribute_name]
                     unit = ""
-                    if f"{attribute_name}_units" in f[group_path].attrs:
-                        unit = f[group_path].attrs[f"{attribute_name}_units"]
+                    
+                    # If the attribute is an array, grab the array data and units
+                    if "[" in str(value) and "] " in str(value):
+                        try:
+                            split = str(value).split("] ", 1)
+                            array_elements = split[0].strip("[]").split(" ")
+                            value = np.array([float(elem) for elem in array_elements])
+                            unit = split[1]
+                        except ValueError:
+                            pass
+                    
+                    # Otherwise, if it's a float, grab that value and its units
+                    elif " " in str(value):
+                        try:
+                            split = str(value).split(" ", 1)
+                            value = float(split[0])
+                            unit = split[1]
+                        except ValueError:
+                            pass
+                    
+                    # Return the pulled data as a units.Variable object
                     return units.Variable(attribute_name, value, unit, "N/A")
+                
                 else:
                     raise KeyError(f"Attribute '{attribute_name}' not found in the group '{group_path}' in the ODB file at '{self.file_path}'.")
             else:
@@ -174,10 +196,14 @@ class ODB():
             # If the key already exists, get rid of the old data
             if key in f:
                 del f[key]
+                
+            # Create the group if it doesn't exist, and tell it to keep track of dataset ordering
+            if group not in f:
+                f.create_group(group, track_order = True)
             
             # Write the new data and update the OSNAP version
             f.create_dataset(key, data = variable.value)
-            f[key].attrs["units"] = variable.unit
+            f[key].attrs["units"] = f"{variable.unit}"
             f[key].attrs["location"] = variable.loc
             self.update_info(f)
             
@@ -228,10 +254,13 @@ class ODB():
             # If path is not empty grab the group/dataset at that path, otherwise use the root group
             location = f[path] if path else f
             
-            # Write the attribute and update the OSNAP version
-            location.attrs[name] = value
+            # Save the value as an attribute, with units if they are given
             if units != "":
-                location.attrs[f"{name}_units"] = units
+                location.attrs[name] = str(value) + " " + units
+            else:
+                location.attrs[name] = value
+                
+            # Update the OSNAP version and other important info
             self.update_info(f)
        
             
@@ -381,7 +410,7 @@ class ODB():
         
         data['enclosed_mass'] = units.Variable('enclosed_mass', mass_grid, enclosed_mass.unit, enclosed_mass.loc)
         data['time'] = time
-                
+        
         self.write_group("tracers", list(data.values()))
         self.write_metadata("tracers", "type", tracer_type)
         self.write_metadata("tracers", "path", tracer_path)
@@ -506,12 +535,12 @@ class ODB():
         self.write_metadata("profiles", "pns_radius", pns_radius, radius.unitstr)
         
         
-    def nucleo_post_process(self, type = "skynet"):
+    def nucleo_post_process(self, nucleo_type = "skynet"):
         """
         Performs nucleosynthesis post-processing on the loaded tracer data using the specified method.
         
         Args:
-            type (str): The type of nucleosynthesis to perform. Currently only 'skynet' is supported.
+            nucleo_type (str): The type of nucleosynthesis to perform. Currently only 'skynet' is supported.
         """
         
         # Ensure tracers exist in the ODB file
@@ -522,28 +551,33 @@ class ODB():
             
         # Runs nucleosynthesis using the specified method
         results = {}
-        if type.lower() == "skynet":
-            results = nucleo.run_skynet(self)
+        if nucleo_type.lower() == "skynet":
+            results, time_variable, tracer_mass, A, Z = nucleo.run_skynet(self)
             
         # If an unsupported type is specified, raise an error
         else:
-            raise ValueError(f"Type '{type}' is not supported. Currently supported types are: 'skynet'.")
+            raise ValueError(f"Type '{nucleo_type}' is not supported. Currently supported types are: 'skynet'.")
         
-        self.write_group("composition", list(results.values()))
-        
-        # Calculate the total mass and ejected mass and save it as metadata for each isotope
-        mass = self.read("composition", "enclosed_mass")
+        self.write("composition", time_variable)
+        self.write("composition", tracer_mass)
         pns_mass = self.read_metadata("profiles", "pns_mass")
-        ejected_mass = mass[np.where(mass > pns_mass)]
-        for key in results:
-            if key not in ["enclosed_mass", "time"]:
-                self.write_metadata(f"composition/{key}", f"total_mass", np.sum(results[key].value[-1, :] * mass))
-                ejecta = results[key].value[-1, np.where(mass > pns_mass)]
-                self.write_metadata(f"composition/{key}", f"total_ejecta", np.sum(ejecta * ejected_mass))
-                self.write_metadata(f"composition/{key}", f"mass_units", np.sum(ejecta * ejected_mass))
-                
-        # TODO: Possibly save the data in a 3D grid of time, mass, and isotope for easier access in the future.
-
+        ejected_mass = tracer_mass[np.where(tracer_mass > pns_mass)]
+        
+        # Create a sort order first by atomic number Z, then by mass number A. Then use that sort order to sort each array in results (one by one)
+        sort_order = np.lexsort((A, Z))
+        A = A[sort_order]
+        Z = Z[sort_order]
+        results = [results[i] for i in sort_order]
+        for i, result in enumerate(results):
+            self.write("composition", result)
+            self.write_metadata(f"composition/{result.name}", "A", A[i], "")
+            self.write_metadata(f"composition/{result.name}", "Z", Z[i], "")
+            self.write_metadata(f"composition/{result.name}", f"total_mass", np.sum(result.value[-1, :] * tracer_mass).value, tracer_mass.unitstr)
+            ejecta = result.value[-1, np.where(tracer_mass > pns_mass)]
+            self.write_metadata(f"composition/{result.name}", f"total_ejecta", np.sum(ejecta * ejected_mass).value, ejected_mass.unitstr)
+        
+        self.write_metadata("composition", "method", nucleo_type)        
+        self.write_metadata("composition", "end_time", time_variable.value[-1], time_variable.unitstr)
 
 def load_csv(file_path, definition):
     """

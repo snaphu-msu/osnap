@@ -18,6 +18,7 @@ odb_to_skynet_naming = {
     "deuterium": "d",
     "tritium": "t"
 }
+skynet_to_odb_naming = {v: k for k, v in odb_to_skynet_naming.items()}
 
 def load_reaction_libraries(nuclib, opts):
     """Load the reaction libraries specified in the configuration file.
@@ -112,6 +113,7 @@ def setup_network(isotopes, late_times):
     network_nuclib = net.GetNuclideLibrary()
     network_isotopes = np.asarray(network_nuclib.Names(), dtype=str)
     A = np.asarray(network_nuclib.As(), dtype=int)
+    Z = np.asarray(network_nuclib.Zs(), dtype=int)
 
     # Report requested species that the network removed.
     for iso in isotopes[usable_isotope_mask]:
@@ -122,7 +124,7 @@ def setup_network(isotopes, late_times):
             )
 
     network_args = (nuclib, reactionLibraries, helm, screen, opts)
-    return network_isotopes, A, network_args
+    return network_isotopes, A, Z, network_args
 
 
 def create_network(nuclib, reactionLibraries, helm, screen, opts):
@@ -213,8 +215,8 @@ def run_skynet(data):
         isotopes = np.array([line.strip().replace("\n", "") for line in f])
         
     # Get the stripped isotope list and the arguments needed to create the network for each tracer
-    isotopes, A, network_args = setup_network(isotopes, late_times = False)
-    isotopes, A, late_network_args = setup_network(isotopes, late_times = True)
+    isotopes, A, Z, network_args = setup_network(isotopes, late_times = False)
+    isotopes, A, Z, late_network_args = setup_network(isotopes, late_times = True)
     
     # Get the initial composition for each tracer
     # TODO: Switch to using the enclosed_mass instead of radius
@@ -285,12 +287,13 @@ def run_skynet(data):
             pass
 
     # Rearrange the data cube into a dictionary of isotopes and return
-    output = {}
-    output["time"] = units.Variable("time", time_grid, "s", "Average")
-    output["enclosed_mass"] = tracer_mass
+    results = []
     for i, iso in enumerate(isotopes):
-        output[iso] = units.Variable(iso, data_cube[i, :, :], "mass fraction", "Average")
-    return output
+        iso_name = skynet_to_odb_naming.get(iso, iso)
+        result = units.Variable(iso_name, data_cube[i, :, :], "mass fraction", "Average")
+        results.append(result)
+    time_variable = units.Variable("time", time_grid, "s", "Average")
+    return results, time_variable, tracer_mass, A, Z
 
 def init_worker(tracer_time, comp, network_args, late_network_args):
     
