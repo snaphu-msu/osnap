@@ -185,7 +185,7 @@ def get_initial_composition(data, tracer_mass, network_isotopes, A):
     return initY
 
 
-def run_skynet(data):
+def run_skynet(data, saved_timesteps = CONFIG["SAVED_TIMESTEPS"]):
     """
     Perform nucleosynthesis on a set of tracers using SkyNet.
     """
@@ -224,14 +224,14 @@ def run_skynet(data):
     init_composition = get_initial_composition(data, tracer_mass.value[:], isotopes, A)
     
     # Create a grid of times at which to save the abundances
-    if CONFIG["SAVED_TIMESTEPS"] <= 1:
+    if saved_timesteps <= 1:
         time_grid = np.array([float(CONFIG["NUCLEO_END_TIME"])])
     else:
-        log_spaced_times = np.logspace(np.log10(1e-16), np.log10(CONFIG["NUCLEO_END_TIME"]), num = CONFIG["SAVED_TIMESTEPS"] - 1)
+        log_spaced_times = np.logspace(np.log10(1e-16), np.log10(CONFIG["NUCLEO_END_TIME"]), num = saved_timesteps - 1)
         time_grid = np.concatenate(([1e-20], log_spaced_times))
 
     # Create the data cube that will store the abundances for each isotope, at each time step, in each tracer
-    data_cube = np.zeros((len(isotopes), CONFIG["SAVED_TIMESTEPS"], tracer_count))
+    data_cube = np.zeros((len(isotopes), saved_timesteps, tracer_count))
             
     # For tracking progress of every worker
     bar_format = 'Processing Tracers: |{bar}| {percentage:3.1f}%'

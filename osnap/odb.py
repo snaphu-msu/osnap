@@ -548,7 +548,7 @@ class ODB():
         self.write_metadata("profiles", "pns_radius", pns_radius, radius.unitstr)
         
         
-    def nucleo_post_process(self, nucleo_type = "skynet"):
+    def nucleo_post_process(self, nucleo_type = "skynet", saved_timesteps = CONFIG["SAVED_TIMESTEPS"]):
         """
         Performs nucleosynthesis post-processing on the loaded tracer data using the specified method.
         
@@ -565,7 +565,8 @@ class ODB():
         # Runs nucleosynthesis using the specified method
         results = {}
         if nucleo_type.lower() == "skynet":
-            results, time_variable, tracer_mass, A, Z = nucleo.run_skynet(self)
+            results, time_variable, tracer_mass, A, Z = \
+                nucleo.run_skynet(self, saved_timesteps = saved_timesteps)
             
         # If an unsupported type is specified, raise an error
         else:
