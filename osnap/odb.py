@@ -68,64 +68,89 @@ class ODB():
                 self.update_info(f)
         
     
-    def list_groups(self):
+    def list_groups(self, loaded = None):
         """Returns a list of all groups in the ODB file."""
         
-        with h5py.File(self.file_path, 'r') as f:
-            return list(f.keys())
+        # If no file object is provided, open the ODB file and use that
+        if loaded is None:
+            with h5py.File(self.file_path, 'r') as loaded:
+                return list(loaded.keys())
+            
+        else:
+            return list(loaded.keys())
         
         
-    def list_datasets(self, group):
+    def list_datasets(self, group, loaded = None):
         """
         Returns a list of all datasets in a specified group in the ODB file.
 
         Args:
             group (str): The group in the ODB file to get datasets from.
+            loaded (h5py.File): The HDF5 file object to read from.
         """
         
-        with h5py.File(self.file_path, 'r') as f:
-            if group in f:
-                return list(f[group].keys())
+        # If no file object is provided, open the ODB file and use that
+        if loaded is None:
+            with h5py.File(self.file_path, 'r') as loaded:
+                return self.list_datasets(group, loaded)
+            
+        else:
+            
+            if group in loaded:
+                return list(loaded[group].keys())
             return None
     
     
-    def read(self, group, dataset):
+    def read(self, group, dataset, loaded = None):
         """
         Reads data from a field in the HDF5 file.
         
         Args:
             group (str): The group in the HDF5 file where the dataset is located.
             dataset (str): The name of the dataset to read.
+            loaded (h5py.File): The HDF5 file object to read from.
         """
         
-        with h5py.File(self.file_path, 'r') as f:
+        # If no file object is provided, open the ODB file and use that
+        if loaded is None:
+            with h5py.File(self.file_path, 'r') as loaded:
+                return self.read(group, dataset, loaded)
+            
+        else:
             
             key = f"{group}/{dataset}"
-            if key in f:
-                data = units.Variable(dataset, f[key][:], f[key].attrs.get("units", ""), 
-                                      f[key].attrs.get("location", "average"))
+            if key in loaded:
+                data = units.Variable(dataset, loaded[key][:], loaded[key].attrs.get("units", ""), 
+                                      loaded[key].attrs.get("location", "average"))
                 return data
             else:
                 raise KeyError(f"Key '{key}' not found in the ODB file at '{self.file_path}'.")
     
     
-    def read_group(self, group):
+    def read_group(self, group, loaded = None):
         """
         Reads all data from a group in the HDF5 file.
 
         Args:
             group (str): The group in the HDF5 file where the dataset is located.
-            
+            loaded (h5py.File): The HDF5 file object to read from.
+
         Returns:
             dict: A dictionary containing all the datasets (as units.Variable) in the specified group.
         """
         
-        with h5py.File(self.file_path, 'r') as f:
+        
+        # If no file object is provided, open the ODB file and use that
+        if loaded is None:
+            with h5py.File(self.file_path, 'r') as loaded:
+                return self.read_group(group, loaded)
+            
+        else:
             
             group_data = {}
-            if group in f:
-                for key in f[group].keys():
-                    dataset = f[group + '/' + key]
+            if group in loaded:
+                for key in loaded[group].keys():
+                    dataset = loaded[group + '/' + key]
                     group_data[key] = units.Variable(key, dataset[:], dataset.attrs.get("units", ""), 
                                                      dataset.attrs.get("location", "average"))
                 return group_data
@@ -134,22 +159,28 @@ class ODB():
                 raise KeyError(f"Group '{group}' not found in the ODB file at '{self.file_path}'.")
     
     
-    def read_metadata(self, group_path, attribute_name):
+    def read_metadata(self, group_path, attribute_name, loaded = None):
         """
         Reads metadata from a dataset or group's attributes in the HDF5 file.
         
         Args:
             group_path (str): The path within the HDF5 file where the attribute is located.
             attribute_name (str): The name of the attribute to read.
+            f (h5py.File): The HDF5 file object to read from.
         """
         
-        with h5py.File(self.file_path, 'r') as f:
+        # If no file object is provided, open the ODB file and use that
+        if loaded is None:
+            with h5py.File(self.file_path, 'r') as loaded:
+                return self.read_metadata(group_path, attribute_name, loaded)
             
-            if group_path in f:
-                if attribute_name in f[group_path].attrs:
+        else:
+            
+            if group_path in loaded:
+                if attribute_name in loaded[group_path].attrs:
                     
                     # Get the attribute text
-                    value = f[group_path].attrs[attribute_name]
+                    value = loaded[group_path].attrs[attribute_name]
                     unit = ""
                     
                     # If the attribute is an array, grab the array data and units
@@ -180,7 +211,7 @@ class ODB():
                 raise KeyError(f"'{group_path}' not found in the ODB file at '{self.file_path}'.")
     
     
-    def write(self, group, variable, is_scale = False, dimensions = None): 
+    def write(self, group, variable, is_scale = False, dimensions = None, loaded = None): 
         """
         Writes data to a field in the HDF5 file.
 
@@ -188,71 +219,84 @@ class ODB():
             key (str): The key for the data field you want to write to.
             variable (units.Variable): The data to be written to the specified field.
             dimensions (tuple, optional): The dimensions of the data.
+            loaded (h5py.File): The HDF5 file object to write to.
         """
         
-        with h5py.File(self.file_path, 'a') as f:
+        # If no file object is provided, open the ODB file and use that
+        if loaded is None:
+            with h5py.File(self.file_path, 'a') as loaded:
+                self.write(group, variable, is_scale, dimensions, loaded)
+                
+        else:
             
             key = f"{group}/{variable.name}"
             
             # If the key already exists, get rid of the old data
-            if key in f:
-                del f[key]
+            if key in loaded:
+                del loaded[key]
                 
             # Create the group if it doesn't exist, and tell it to keep track of dataset ordering
-            if group not in f:
-                f.create_group(group, track_order = True)
+            if group not in loaded:
+                loaded.create_group(group, track_order = True)
             
             # Write the new data and update the OSNAP version
-            f.create_dataset(key, data = variable.value)
-            f[key].attrs["units"] = f"{variable.unit}"
-            f[key].attrs["location"] = variable.loc
+            loaded.create_dataset(key, data = variable.value)
+            loaded[key].attrs["units"] = f"{variable.unit}"
+            loaded[key].attrs["location"] = variable.loc
             
             # If this will be used as a dimension scale, let the HDF5 file know that
             if is_scale:
-                f[key].make_scale(variable.name)
+                loaded[key].make_scale(variable.name)
             
             # If this dataset was given dimension, set those up
             if dimensions is not None:
                 for i in range(len(dimensions)):
-                    scale = f[f"{group}/{dimensions[i].name}"]
-                    f[key].dims[i].label = dimensions[i].name
-                    f[key].dims[i].attach_scale(scale)
+                    scale = loaded[f"{group}/{dimensions[i].name}"]
+                    loaded[key].dims[i].label = dimensions[i].name
+                    loaded[key].dims[i].attach_scale(scale)
             
-            self.update_info(f)
+            self.update_info(loaded)
             
             
-    def write_group(self, group_path, variables, attributes = {}):
+    def write_group(self, group_path, variables, attributes = {}, loaded = None):
         """
         Writes multiple variables to a group in the HDF5 file.
 
         Args:
             group_path (str): The group in the HDF5 file where the variables should be written.
             variables (list of units.Variable): A list of Variable instances to be written.
+            attributes (dict): A dictionary of attributes to be written to the group.
+            loaded (h5py.File): The HDF5 file object to write to.
         """
-        
-        with h5py.File(self.file_path, 'a') as f:
+
+        # If no file object is provided, open the ODB file and use that
+        if loaded is None:
+            with h5py.File(self.file_path, 'a') as loaded:
+                self.write_group(group_path, variables, attributes, loaded)
+                
+        else:
             
             # If group already exists, get rid of the old data
-            if group_path in f:
-                del f[group_path]
+            if group_path in loaded:
+                del loaded[group_path]
                 
-            group = f.create_group(group_path)
+            group = loaded.create_group(group_path)
             
             # Write the new data
             for variable in variables:
                 key = f"{group_path}/{variable.name}"
-                f.create_dataset(key, data = variable.value)
-                f[key].attrs["units"] = f"{variable.unit}"
-                f[key].attrs["location"] = variable.loc
+                loaded.create_dataset(key, data = variable.value)
+                loaded[key].attrs["units"] = f"{variable.unit}"
+                loaded[key].attrs["location"] = variable.loc
             
             # Writes any specified attributes to the group
             for attr_name, attr_value in attributes.items():
                 group.attrs[attr_name] = attr_value
             
-            self.update_info(f, group)
+            self.update_info(loaded, group)
             
     
-    def write_metadata(self, path = "", name = "", value = 0, units = ""): 
+    def write_metadata(self, path = "", name = "", value = 0, units = "", loaded = None): 
         """
         Adds or updates an attribute to the ODB file.
 
@@ -260,12 +304,19 @@ class ODB():
             path (str): The path in the HDF5 file where the attribute should be added.
             name (str): The name of the attribute to add or update.
             value (object): The value of the attribute to add or update.
+            units (str): The units of the attribute to add or update.
+            loaded (h5py.File): The HDF5 file object to write to.
         """
         
-        with h5py.File(self.file_path, 'a') as f:
+        # If no file object is provided, open the ODB file and use that
+        if loaded is None:
+            with h5py.File(self.file_path, 'a') as loaded:
+                self.write_metadata(path, name, value, units, loaded)
+                
+        else:
             
             # If path is not empty grab the group/dataset at that path, otherwise use the root group
-            location = f[path] if path else f
+            location = loaded[path] if path else loaded
             
             # Save the value as an attribute, with units if they are given
             if units != "":
@@ -274,20 +325,20 @@ class ODB():
                 location.attrs[name] = value
                 
             # Update the OSNAP version and other important info
-            self.update_info(f)
+            self.update_info(loaded)
        
             
-    def update_info(self, hdf5_file, group = None):
+    def update_info(self, loaded, group = None):
         """
         Updates the ODB metadata with the current OSNAP version and a timestamp of last update.
         
         Args:
-            hdf5_file (h5py.File): The HDF5 file object to update.
+            loaded (h5py.File): The HDF5 file object to update.
         """
         
-        hdf5_file.attrs["osnap_version"] = info.osnap_version
+        loaded.attrs["osnap_version"] = info.osnap_version
         now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-        hdf5_file.attrs["last_updated"] = now
+        loaded.attrs["last_updated"] = now
         if group is not None:
             group.attrs["last_updated"] = now
         
@@ -364,20 +415,19 @@ class ODB():
         
         # Get a list of every relevant tracer file in the folder
         files = []
-        for f in os.listdir(tracer_path):
-            if not f.startswith(model_name): continue
-            if definition['time_series_suffix'] != '' and definition['time_series_suffix'] not in f:
+        for file in os.listdir(tracer_path):
+            if not file.startswith(model_name): continue
+            if definition['time_series_suffix'] != '' and definition['time_series_suffix'] not in file:
                 continue
-            files.append(f)
+            files.append(file)
         files.sort()
         
-        # Load the data from each tracer file into the ODB
+        # Load the data from each tracer file into a dictionary
         timestep = {}
         data = {}
         for index, file in enumerate(files):
             
             last_file = index == len(files) - 1
-            
             timestep, _ = self.load_data(tracer_type, tracer_path + str(file), definition, log = last_file)
             
             for var in timestep:
@@ -428,15 +478,18 @@ class ODB():
         data['enclosed_mass'] = units.Variable('enclosed_mass', mass_grid, enclosed_mass.unit, enclosed_mass.loc)
         data['time'] = time
         
-        self.write_group("tracers", list(data.values()))
-        self.write_metadata("tracers", "type", tracer_type)
-        self.write_metadata("tracers", "path", tracer_path)
-        self.write_metadata("tracers", "model", model_name)
-        self.write_metadata("tracers", "tracer_count", len(mass_grid))
-        self.write_metadata("tracers", "min_mass", min_mass.value, enclosed_mass.unitstr)
-        self.write_metadata("tracers", "max_mass", max_mass.value, enclosed_mass.unitstr)
-        self.write_metadata("tracers", "mass_resolution", 
-                            (max_mass.value - min_mass.value) / len(mass_grid), enclosed_mass.unitstr)
+        with h5py.File(self.file_path, 'a') as f:
+        
+            self.write_group("tracers", list(data.values()), loaded = f)
+            self.write_metadata("tracers", "type", tracer_type, loaded = f)
+            self.write_metadata("tracers", "path", tracer_path, loaded = f)
+            self.write_metadata("tracers", "model", model_name, loaded = f)
+            self.write_metadata("tracers", "tracer_count", len(mass_grid), loaded = f)
+            self.write_metadata("tracers", "min_mass", min_mass.value, enclosed_mass.unitstr, loaded = f)
+            self.write_metadata("tracers", "max_mass", max_mass.value, enclosed_mass.unitstr, loaded = f)
+            self.write_metadata("tracers", "mass_resolution", 
+                                (max_mass.value - min_mass.value) / len(mass_grid), 
+                                enclosed_mass.unitstr, loaded = f)
     
     
     def load_data(self, data_type, file_path, definition = None, log = True):
@@ -592,38 +645,40 @@ class ODB():
         else:
             raise ValueError(f"Type '{nucleo_type}' is not supported. Currently supported types are: 'skynet'.")
         
-        self.write("composition", time_variable, is_scale = True)
-        self.write("composition", tracer_mass, is_scale = True)
-        pns_mass = self.read_metadata("profiles", "pns_mass")
-        cell_mass = self.read("tracers", "cell_mass")[-1, :].to(tracer_mass.unit)
-        ejected_mass = cell_mass[np.where(tracer_mass > pns_mass)]
+        with h5py.File(self.file_path, 'a') as f:
         
-        # Sort the results by atomic number and mass number
-        sort_order = np.lexsort((A, Z))
-        A = A[sort_order]
-        Z = Z[sort_order]
-        results = [results[i] for i in sort_order]
-        for i, result in enumerate(results):
+            self.write("composition", time_variable, is_scale = True, loaded = f)
+            self.write("composition", tracer_mass, is_scale = True, loaded = f)
+            pns_mass = self.read_metadata("profiles", "pns_mass", loaded = f)
+            cell_mass = self.read("tracers", "cell_mass", loaded = f)[-1, :].to(tracer_mass.unit)
+            ejected_mass = cell_mass[np.where(tracer_mass > pns_mass)]
             
-            # If there's only one time step saved, make the results 1D
-            if len(time_variable.value) == 1:
-                flattened_result = units.Variable(result.name, result.value.flatten(), result.unit, result.loc)
-                self.write("composition", flattened_result, dimensions = [tracer_mass])
+            # Sort the results by atomic number and mass number
+            sort_order = np.lexsort((A, Z))
+            A = A[sort_order]
+            Z = Z[sort_order]
+            results = [results[i] for i in sort_order]
+            for i, result in enumerate(results):
                 
-            # Otherwise, save all timesteps
-            else:
-                self.write("composition", result, dimensions = [time_variable, tracer_mass])
-                
-            # Save each isotope's A, Z, total mass, and total ejected mass as attributes
-            self.write_metadata(f"composition/{result.name}", "A", A[i], "")
-            self.write_metadata(f"composition/{result.name}", "Z", Z[i], "")
-            self.write_metadata(f"composition/{result.name}", f"total_mass", np.sum(result.value[-1, :] * cell_mass).value, cell_mass.unitstr)
-            ejecta = result.value[-1, np.where(tracer_mass > pns_mass)]
-            self.write_metadata(f"composition/{result.name}", f"total_ejecta", np.sum(ejecta * ejected_mass).value, ejected_mass.unitstr)
-        
-        # Save information about how this data was produced/processed
-        self.write_metadata("composition", "method", nucleo_type)        
-        self.write_metadata("composition", "end_time", time_variable.value[-1], time_variable.unitstr)
+                # If there's only one time step saved, make the results 1D
+                if len(time_variable.value) == 1:
+                    flattened_result = units.Variable(result.name, result.value.flatten(), result.unit, result.loc)
+                    self.write("composition", flattened_result, dimensions = [tracer_mass], loaded = f)
+                    
+                # Otherwise, save all timesteps
+                else:
+                    self.write("composition", result, dimensions = [time_variable, tracer_mass], loaded = f)
+                    
+                # Save each isotope's A, Z, total mass, and total ejected mass as attributes
+                self.write_metadata(f"composition/{result.name}", "A", A[i], "", loaded = f)
+                self.write_metadata(f"composition/{result.name}", "Z", Z[i], "", loaded = f)
+                self.write_metadata(f"composition/{result.name}", f"total_mass", np.sum(result.value[-1, :] * cell_mass).value, cell_mass.unitstr, loaded = f)
+                ejecta = result.value[-1, np.where(tracer_mass > pns_mass)]
+                self.write_metadata(f"composition/{result.name}", f"total_ejecta", np.sum(ejecta * ejected_mass).value, ejected_mass.unitstr, loaded = f)
+            
+            # Save information about how this data was produced/processed
+            self.write_metadata("composition", "method", nucleo_type, loaded = f)        
+            self.write_metadata("composition", "end_time", time_variable.value[-1], time_variable.unitstr, loaded = f)
 
 
 def load_csv(file_path, definition):
