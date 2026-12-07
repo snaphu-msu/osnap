@@ -358,6 +358,10 @@ class ODB():
         if "profiles" not in groups:
             raise ValueError("Cannot generate tracers: No 'profiles' group found in the ODB file. Please load collapse data first.")
         
+        # Ensures that the star is one that explodes before trying to generate tracers
+        if self.read_metadata("profiles", "explodes").value == False:
+            raise ValueError("Skipping tracer generation: The star does not explode.")
+        
         # Get a list of every relevant tracer file in the folder
         files = []
         for f in os.listdir(tracer_path):
@@ -537,15 +541,21 @@ class ODB():
         radius = self.read("profiles", "radius")
         total_specific_energy = self.read("profiles", "total_specific_energy")
         enclosed_mass = self.read("profiles", "enclosed_mass")
-
-        # Determines the PNS to end where matter becomes unbound (total specific energy >= 0)
-        pns_masscut_index = np.min(np.where(total_specific_energy.value >= 0))
-        pns_mass = enclosed_mass.value[pns_masscut_index]
-        pns_radius = radius.value[pns_masscut_index]
         
-        # Writes the calculated PNS mass and radius to the ODB file as attributes
-        self.write_metadata("profiles", "pns_mass", pns_mass, enclosed_mass.unitstr)
-        self.write_metadata("profiles", "pns_radius", pns_radius, radius.unitstr)
+        # Determine and save whether the star explodes based on whether any matter becomes unbound
+        unbound_material = np.where(total_specific_energy.value >= 0)
+        self.write_metadata("profiles", "explodes", len(unbound_material[0]) > 0)
+        
+        if len(unbound_material[0]) > 0:
+
+            # Determines the PNS to end where matter becomes unbound (total specific energy >= 0)
+            pns_masscut_index = np.min(unbound_material)
+            pns_mass = enclosed_mass.value[pns_masscut_index]
+            pns_radius = radius.value[pns_masscut_index]
+            
+            # Writes the calculated PNS mass and radius to the ODB file as attributes
+            self.write_metadata("profiles", "pns_mass", pns_mass, enclosed_mass.unitstr)
+            self.write_metadata("profiles", "pns_radius", pns_radius, radius.unitstr)
         
         
     def nucleo_post_process(self, nucleo_type = "skynet", saved_timesteps = CONFIG["SAVED_TIMESTEPS"]):
@@ -556,8 +566,18 @@ class ODB():
             nucleo_type (str): The type of nucleosynthesis to perform. Currently only 'skynet' is supported.
         """
         
-        # Ensure tracers exist in the ODB file
         groups = self.list_groups()
+        
+        # Ensures the collapse data has been loaded
+        if "profiles" not in groups:
+            raise ValueError("Cannot perform nucleosynthesis: No 'profiles' group found in the ODB file. \
+                             Please load collapse data first.")          
+            
+        # Ensures that the star is one that explodes before trying nucleosynthesis
+        if self.read_metadata("profiles", "explodes").value == False:
+            raise ValueError("Skipping nucleosynthesis: The star does not explode.")
+        
+        # Ensures the tracer data has been generated
         if "tracers" not in groups:
             raise ValueError("Cannot perform nucleosynthesis: No 'tracers' group found in the ODB file. \
                              Please generate or load tracers first.")
@@ -575,7 +595,8 @@ class ODB():
         self.write("composition", time_variable, is_scale = True)
         self.write("composition", tracer_mass, is_scale = True)
         pns_mass = self.read_metadata("profiles", "pns_mass")
-        ejected_mass = tracer_mass[np.where(tracer_mass > pns_mass)]
+        cell_mass = self.read("tracers", "cell_mass")[-1, :].to(tracer_mass.unit)
+        ejected_mass = cell_mass[np.where(tracer_mass > pns_mass)]
         
         # Sort the results by atomic number and mass number
         sort_order = np.lexsort((A, Z))
@@ -596,7 +617,7 @@ class ODB():
             # Save each isotope's A, Z, total mass, and total ejected mass as attributes
             self.write_metadata(f"composition/{result.name}", "A", A[i], "")
             self.write_metadata(f"composition/{result.name}", "Z", Z[i], "")
-            self.write_metadata(f"composition/{result.name}", f"total_mass", np.sum(result.value[-1, :] * tracer_mass).value, tracer_mass.unitstr)
+            self.write_metadata(f"composition/{result.name}", f"total_mass", np.sum(result.value[-1, :] * cell_mass).value, cell_mass.unitstr)
             ejecta = result.value[-1, np.where(tracer_mass > pns_mass)]
             self.write_metadata(f"composition/{result.name}", f"total_ejecta", np.sum(ejecta * ejected_mass).value, ejected_mass.unitstr)
         
