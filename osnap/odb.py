@@ -422,13 +422,19 @@ class ODB():
             files.append(file)
         files.sort()
         
+        # Loads the EOS once so that it isn't loaded for every tracer being loaded
+        with h5py.File(CONFIG["EOS_PATH"], 'r') as EOS:
+            EOS_interp = RegularGridInterpolator((EOS['ye'], EOS['logtemp'], EOS['logrho']), 
+                                                    EOS['logenergy'][:,:,:], bounds_error = False)
+        
         # Load the data from each tracer file into a dictionary
         timestep = {}
         data = {}
         for index, file in enumerate(files):
             
             last_file = index == len(files) - 1
-            timestep, _ = self.load_data(tracer_type, tracer_path + str(file), definition, log = last_file)
+            timestep, _ = self.load_data(tracer_type, tracer_path + str(file), definition, 
+                                         EOS_interp = EOS_interp, log = last_file)
             
             for var in timestep:
                 value = timestep[var].value
@@ -492,7 +498,7 @@ class ODB():
                                 enclosed_mass.unitstr, loaded = f)
     
     
-    def load_data(self, data_type, file_path, definition = None, log = True):
+    def load_data(self, data_type, file_path, definition = None, EOS_interp = None, log = True):
         """
         Load data from a file into this ODB instance.
         
@@ -500,6 +506,7 @@ class ODB():
             data_type (str): The type of data to load (e.g., 'kepler', 'mesa', etc).
             file_path (str): The path to the file containing the data.
             definition (dict, optional): The definition data if previously loaded.
+            EOS_interp (RegularGridInterpolator, optional): An interpolator for the log of the specific energy.
         """
         
         if log:
@@ -579,7 +586,7 @@ class ODB():
                 del elements[col]
             
         # Ensure all necessary data is present and in the correct format for ODB
-        data = calculate_missing_quantities(data)
+        data = calculate_missing_quantities(data, EOS_interp = EOS_interp)
         data = units.correct_units(data, log = log)
         
         return data, elements
@@ -849,13 +856,13 @@ def get_definition(data_type, time_series = False):
                          + f"Please use one of the following types: {all_defs}")
 
     
-def calculate_missing_quantities(data):
+def calculate_missing_quantities(data, EOS_interp = None):
     """
     Calculate any missing quantities in the data.
     
     Args:
         data (dict): A dictionary containing the existing data.
-        
+        EOS_interp (RegularGridInterpolator, optional): An interpolator for the log of the specific energy.
     Returns:
         dict: The updated data dictionary with missing quantities calculated and added.
     """
@@ -902,38 +909,37 @@ def calculate_missing_quantities(data):
     
     # If total specific energy is missing, calculate it using and EOS and existing data
     if "total_specific_energy" not in data:
-        data["total_specific_energy"] = calculate_total_specific_energy(data)
+        data["total_specific_energy"] = calculate_total_specific_energy(data, EOS_interp = EOS_interp)
 
     return data
 
 
-def calculate_total_specific_energy(data):
+
+def calculate_total_specific_energy(data, EOS_interp = None):
     """
     Calculates the total specific energy for each zone in the star.
     
     Args:
         data (dict): A dictionary that includes the electron fraction, temperature, density, \
             radial velocity, and gravitational potential for each zone.
+        EOS_interp (RegularGridInterpolator, optional): An interpolator for the log of \
+            the specific energy.
             
     Returns:
         units.Variable: A Variable instance containing the total specific energy for each zone.
     """
 
     # Load the equation of state as an interpolator
-    with h5py.File(CONFIG["EOS_PATH"], 'r') as EOS:
-        logenergy = RegularGridInterpolator((EOS['ye'], EOS['logtemp'], EOS['logrho']), 
-                                                EOS['logenergy'][:,:,:], bounds_error = False)
-        
-        # The EOS offsets its energy values by a constant energy_shift to ensure no values are negative.
-        # So, we need to offset it back down by the same amount to get the correct total specific energy.
-        # NOTE: Energy shift may not be necessary, because it is already accounted for in energy0
-        #energy_shift = EOS['energy_shift'][0] * u.erg / u.g
+    if EOS_interp is None:
+        with h5py.File(CONFIG["EOS_PATH"], 'r') as EOS:
+            EOS_interp = RegularGridInterpolator((EOS['ye'], EOS['logtemp'], EOS['logrho']), 
+                                                    EOS['logenergy'][:,:,:], bounds_error = False)
 
     # Use the EOS to energy values
     llogtemp = np.log10((data["temperature"] * const.k_B.to(u.MeV / u.K)).value)
     llogrho = np.log10(data["density"].value)
-    energy = 10.0 ** logenergy(np.array([data["Y_e"].value, llogtemp, llogrho]).T) * u.erg / u.g
-    energy0 = 10.0 ** logenergy(np.array([data["Y_e"].value, llogtemp * 0.0 - 2.0, llogrho]).T) * u.erg / u.g
+    energy = 10.0 ** EOS_interp(np.array([data["Y_e"].value, llogtemp, llogrho]).T) * u.erg / u.g
+    energy0 = 10.0 ** EOS_interp(np.array([data["Y_e"].value, llogtemp * 0.0 - 2.0, llogrho]).T) * u.erg / u.g
 
     # Calculate the total specific energy and return it as a Variable
     ener = 0.5 * data["radial_velocity"] ** 2 + (energy - energy0) + data["grav_potential"]# - energy_shift
