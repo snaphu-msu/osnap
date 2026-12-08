@@ -171,16 +171,32 @@ def get_initial_composition(data, tracer_mass, network_isotopes, A):
             print(f"WARNING: Progenitor isotope {iso} is not in the SkyNet network and will be ignored.")
             isotope_ids[i] = -1
     
-    # Interpolate values for each isotope and for each mass element
+    # Interpolation
     initY = np.zeros((len(tracer_mass), len(network_isotopes)))
-    for m, tracer in enumerate(tracer_mass):
-        for i, iso in enumerate(initial_network):
-            if isotope_ids[i] > -1:
-                initY[m, isotope_ids[i]] = max(np.interp(tracer, initial_masses, initial_composition[iso].value[:]), 0.0)
+    for i, iso in enumerate(initial_network):
         
-        # Normalize the composition by the total mass fractions for this mass element
-        # TODO: Make sure this is right if there are any issues
-        initY[m, :] /= (np.sum(initY[m, :]) * A)
+        # Gets the mass fractions for each isotope that is part of the network
+        if isotope_ids[i] > -1:
+            values = initial_composition[iso].value[:]
+            
+            # Checks for and replaces infinite and NaN values in the initial composition
+            inf_values = np.count_nonzero(np.isinf(values))
+            nan_values = np.count_nonzero(np.isnan(values))
+            if inf_values > 0:
+                print(f"WARNING: The initial composition contains {inf_values}/{len(values)} infinite values for isotope {iso}. Infinite values will be replaced with {CONFIG['NAN_FILL']}.")
+            if nan_values > 0:
+                print(f"WARNING: The initial composition contains {nan_values}/{len(values)} NaN values for isotope {iso}. NaN values will be replaced with {CONFIG['NAN_FILL']}.")
+            values = np.nan_to_num(values, nan=CONFIG["NAN_FILL"], posinf=CONFIG["NAN_FILL"])
+                
+            # Interpolate the mass fractions for this isotope at this mass element, ensuring no negative values
+            for m, mass in enumerate(tracer_mass):
+                initY[m, isotope_ids[i]] = max(np.interp(mass, initial_masses, values), 0.0)
+        
+    # Normalize the composition by the total mass fractions for this mass element
+    # TODO: Add a warning to the user if significant normalization is required
+    for m, mass in enumerate(tracer_mass):
+        if np.sum(initY[m, :]) > 0:
+            initY[m, :] /= (np.sum(initY[m, :]) * A)
 
     return initY
 
@@ -252,7 +268,7 @@ def run_skynet(data, saved_timesteps = CONFIG["SAVED_TIMESTEPS"]):
         # Update the progress bar and process any completed futures
         pending = set(futures)
         while pending:
-            done, pending = wait(pending, timeout = .0, return_when = FIRST_COMPLETED)
+            done, pending = wait(pending, return_when = FIRST_COMPLETED)
             
             for each in done:
                 if each.exception() is not None:
@@ -374,6 +390,12 @@ def process_tracer(mass_element, temperature, density, output_filepath, time_gri
         output.TemperatureVsTime()[-1], 
         density_continuation, tracer_file_path + "_late"
     )
+    
+    # If we're only saving the last timestep, skip loading the SkyNet output files
+    if len(time_grid) == 1:
+        final_Y = np.asarray(output.FinalY())
+        final_A = np.asarray(output.A())
+        return mass_element, (final_Y * final_A)[:, None]
         
     # Loads the SkyNet output files to collate results
     with h5py.File(tracer_file_path + ".h5", "r") as initial_results:

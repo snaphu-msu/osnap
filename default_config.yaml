@@ -1,5 +1,7 @@
 ROOT_PATH: "/mnt/home/jdelker"    # The root path prefixed to all other paths in this file
 EOS_PATH: "/mnt/home/jdelker/test_osnap_project/SFHo.h5"    # Path to the Equation of State HDF5 database file
+PROJECT_PATH: "/mnt/home/jdelker/test_osnap_project"    # Path to the project folder containing the input files and where output files will be saved
+PLOTTING_PATH: "/mnt/home/jdelker/test_osnap_project/plots"    # Path to the folder where plots will be saved
 MODEL_NAME: "m12.0"    # The name that will be used when saving various files, such as the ODB file and SkyNet output files
 STIR_RESULTS_PATH: "/mnt/research/SNAPhU/STIR/run_sukhbold/run_14may19_a1.25/run_12.0/stir2_14may19_s12.0_alpha1.25.dat"
 STIR_CHECKPOINT_FOLDER: "/mnt/research/SNAPhU/STIR/run_sukhbold/run_14may19_a1.25/run_12.0/output/"
@@ -10,6 +12,7 @@ LOG_LEVEL: 0    # The level of logging to use. 0 = no logging, 1 = basic logging
 NUCLEO_END_TIME: 140    # The time (in seconds) at which the nucleosynthesis calculations should end
 SAVED_TIMESTEPS: 1    # The number of nucleosynthesis timesteps to save in the ODB file. If 1 or less, only the final timestep will be saved.
 NSE_TEMP: 6    # Temperature (in Giga-Kelvin) above which NSE is assumed to hold
+NAN_FILL: 0    # The value to fill in for any NaN values in the nucleosynthesis calculations.
 NUCLIDE_LIB: "/mnt/research/SNAPhU/skynet_install/examples/code_tests/winvne_v2.0.dat"    # Path to the nuclide library file
 STRONG_REACTION_LIB: "/mnt/research/SNAPhU/skynet_install/data/reaclib"  # Path to the strong reaction library file
 WEAK_REACTION_LIB: "/mnt/research/SNAPhU/skynet_install/data/reaclib"   # Path to the weak reaction library file
